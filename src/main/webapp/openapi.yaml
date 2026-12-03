@@ -1,0 +1,507 @@
+# dtm's /data endpoints, written by hand: the servlets in
+# src/main/java/org/jlab/dtm/presentation/controller/data are the source of truth, so change this
+# file with them. The user guide's "Data for programs" page (docs/user-guide/data-api.md) says
+# the same for people.
+openapi: 3.1.0
+info:
+  title: Downtime Manager data
+  version: "1"
+  summary: Read-only JSON about DTM's downtime events, incidents, trends, systems and components.
+  description: |
+    The JSON endpoints that DTM's own pages use, open to scripts and other applications. They
+    are read-only and need no login.
+
+    Every JSON response is an object whose `stat` is `ok` with the results in `data`, or `fail`
+    with the reason in `error`. A failed request still has HTTP status 200, so check `stat`;
+    the exception is `/data/trend` without both dates, which returns an HTTP 500 error page.
+
+    Times are text in JLab's local time (America/New_York) with no offset, such as
+    `2026-11-30T14:05`.
+  license:
+    name: MIT
+    url: https://github.com/JeffersonLab/dtm/blob/main/LICENSE
+externalDocs:
+  description: User guide, Data for programs
+  url: https://jeffersonlab.github.io/dtm/latest/data-api/
+servers:
+  - url: /dtm
+    description: The DTM serving this file
+  - url: https://ace.jlab.org/dtm
+    description: JLab
+tags:
+  - name: Downtime
+    description: Events, incidents, logbook references and trends.
+  - name: Reference
+    description: Event types, systems and components.
+paths:
+  /data/events:
+    get:
+      tags: [Downtime]
+      operationId: listEvents
+      summary: Open events, or one event, with their incidents
+      description: |
+        With neither `event_id` nor `incident_id`, returns the events that are open now. With
+        either, returns the matching event whether it is open or closed. Ordered by event type.
+      parameters:
+        - name: event_type_id
+          in: query
+          description: Only events of this type; see `/data/types`.
+          schema: {$ref: "#/components/schemas/Id"}
+        - name: event_id
+          in: query
+          description: Only this event.
+          schema: {$ref: "#/components/schemas/Id"}
+        - name: incident_id
+          in: query
+          description: Only the event this incident belongs to.
+          schema: {$ref: "#/components/schemas/Id"}
+      responses:
+        "200":
+          description: The events, or the reason they could not be read.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Failure"
+                  - type: object
+                    required: [stat, data]
+                    properties:
+                      stat: {const: ok}
+                      data:
+                        type: array
+                        items: {$ref: "#/components/schemas/Event"}
+  /data/incidents:
+    get:
+      tags: [Downtime]
+      operationId: listIncidents
+      summary: Incidents, longest first
+      parameters:
+        - name: id
+          in: query
+          description: Only this incident.
+          schema: {$ref: "#/components/schemas/Id"}
+        - name: title
+          in: query
+          description: Only incidents whose title contains this text, ignoring case.
+          schema: {type: string}
+        - $ref: "#/components/parameters/Offset"
+        - name: max
+          in: query
+          description: How many to return.
+          schema: {type: integer, minimum: 0, default: 10}
+      responses:
+        "200":
+          description: The incidents, or the reason they could not be read.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Failure"
+                  - type: object
+                    required: [stat, data]
+                    properties:
+                      stat: {const: ok}
+                      data:
+                        type: array
+                        items: {$ref: "#/components/schemas/Incident"}
+  /data/references:
+    get:
+      tags: [Downtime]
+      operationId: listIncidentReferences
+      summary: An incident's logbook references
+      description: |
+        The JLab logbook entries that refer to an incident. DTM reads them from the logbook on
+        each request, so this fails if the logbook can't be reached.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          description: The incident's ID. Without it, `stat` is `fail`.
+          schema: {$ref: "#/components/schemas/Id"}
+      responses:
+        "200":
+          description: The references, or the reason they could not be read.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Failure"
+                  - type: object
+                    required: [stat, data]
+                    properties:
+                      stat: {const: ok}
+                      data:
+                        type: array
+                        items: {$ref: "#/components/schemas/LogReference"}
+  /data/trend:
+    get:
+      tags: [Downtime]
+      operationId: getTrend
+      summary: Downtime, availability, MTTR and MTBF over time
+      description: |
+        The Trend report's numbers for blocked-beam events and FSD trips of 5 minutes or less,
+        one record per bin. At most 12 bins; more makes `stat` `fail`.
+      parameters:
+        - name: start
+          in: query
+          required: true
+          description: The start, inclusive, in JLab's local time.
+          schema: {$ref: "#/components/schemas/QueryTime"}
+          example: 01-Nov-2026 07:00
+        - name: end
+          in: query
+          required: true
+          description: The end, exclusive, in JLab's local time.
+          schema: {$ref: "#/components/schemas/QueryTime"}
+          example: 01-Dec-2026 07:00
+        - name: size
+          in: query
+          description: The bin size, or `none` for one bin covering the whole range.
+          schema:
+            type: string
+            enum: [day, week, month, quarter, year, none]
+            default: day
+      responses:
+        "200":
+          description: The records, or the reason they could not be computed.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Failure"
+                  - type: object
+                    required: [stat, data]
+                    properties:
+                      stat: {const: ok}
+                      data:
+                        type: array
+                        items: {$ref: "#/components/schemas/TrendRecord"}
+        "500":
+          description: "`start` or `end` is missing or not in the right form."
+          content:
+            text/html:
+              schema: {type: string}
+  /data/types:
+    get:
+      tags: [Reference]
+      operationId: listEventTypes
+      summary: The event types
+      responses:
+        "200":
+          description: The event types, or the reason they could not be read.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Failure"
+                  - type: object
+                    required: [stat, data]
+                    properties:
+                      stat: {const: ok}
+                      data:
+                        type: array
+                        items: {$ref: "#/components/schemas/EventType"}
+  /data/systems:
+    get:
+      tags: [Reference]
+      operationId: listSystems
+      summary: Systems, by category
+      description: |
+        With no parameters, every system that isn't archived. With `system_id` or
+        `component_id`, only the first `category_id` is used.
+      parameters:
+        - $ref: "#/components/parameters/CategoryIds"
+        - name: system_id
+          in: query
+          description: Only this system.
+          schema: {$ref: "#/components/schemas/Id"}
+        - name: component_id
+          in: query
+          description: Only this component's system.
+          schema: {$ref: "#/components/schemas/Id"}
+        - $ref: "#/components/parameters/Archived"
+        - $ref: "#/components/parameters/Accept"
+      responses:
+        "200":
+          description: The systems, or the reason they could not be read.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Failure"
+                  - type: object
+                    required: [stat, data]
+                    properties:
+                      stat: {const: ok}
+                      data:
+                        type: array
+                        items: {$ref: "#/components/schemas/System"}
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/PlainList"
+  /data/components:
+    get:
+      tags: [Reference]
+      operationId: listComponents
+      summary: Components, by category, system or name
+      description: |
+        Ordered by name. Returns none unless at least one of `category_id`, `system_id`,
+        `component_id`, `q` or `max` is given.
+      parameters:
+        - $ref: "#/components/parameters/CategoryIds"
+        - name: system_id
+          in: query
+          description: Only components of these systems.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: {$ref: "#/components/schemas/Id"}
+        - name: component_id
+          in: query
+          description: Only this component.
+          schema: {$ref: "#/components/schemas/Id"}
+        - name: q
+          in: query
+          description: Only components whose name contains this text, ignoring case.
+          schema: {type: string}
+        - $ref: "#/components/parameters/Archived"
+        - name: max
+          in: query
+          description: How many to return; all if left out.
+          schema: {type: integer, minimum: 0}
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Accept"
+      responses:
+        "200":
+          description: The components, or the reason they could not be read.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Failure"
+                  - type: object
+                    required: [stat, data, total_records]
+                    properties:
+                      stat: {const: ok}
+                      data:
+                        type: array
+                        items: {$ref: "#/components/schemas/Component"}
+                      total_records:
+                        type: integer
+                        description: The number of matches, for paging.
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/PlainList"
+components:
+  parameters:
+    CategoryIds:
+      name: category_id
+      in: query
+      description: |
+        Only those in these categories or the categories under them; repeat the parameter for
+        more than one.
+      style: form
+      explode: true
+      schema:
+        type: array
+        items: {$ref: "#/components/schemas/Id"}
+    Archived:
+      name: archived
+      in: query
+      description: |
+        `YES` to include archived ones, `EXCLUSIVELY` for only archived ones; left out, archived
+        ones are excluded. Any other value makes `stat` `fail`.
+      schema:
+        type: string
+        enum: [YES, EXCLUSIVELY]
+    Accept:
+      name: accept
+      in: query
+      description: |
+        `plain` for plain text instead of JSON. A request whose `Accept` header lists
+        `text/plain` before `application/json` gets plain text too.
+      schema:
+        type: string
+        enum: [plain]
+    Offset:
+      name: offset
+      in: query
+      description: How many to skip, for the next page.
+      schema: {type: integer, minimum: 0, default: 0}
+  schemas:
+    Id:
+      type: integer
+      minimum: 0
+    Time:
+      type: string
+      description: JLab local time, `yyyy-MM-ddTHH:mm`.
+      pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$"
+      examples: ["2026-11-30T14:05"]
+    TimeOrEmpty:
+      type: string
+      description: JLab local time, `yyyy-MM-ddTHH:mm`, or empty if it hasn't happened yet.
+      pattern: "^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})?$"
+    QueryTime:
+      type: string
+      description: "`dd-MMM-yyyy HH:mm`, month names in English, ignoring case."
+      pattern: "^[0-9]{2}-[A-Za-z]{3}-[0-9]{4} [0-9]{2}:[0-9]{2}$"
+    Failure:
+      type: object
+      required: [stat, error]
+      properties:
+        stat: {const: fail}
+        error:
+          type: string
+          description: Why the request could not be served.
+    PlainList:
+      type: string
+      description: One `name - id` per line.
+      examples: ["0L03 - 2763\n0L04 - 2764\n"]
+    Event:
+      type: object
+      required:
+        - id
+        - title
+        - duration
+        - escalation
+        - event_type_id
+        - event_type_abbreviation
+        - time_down
+        - time_up
+        - incidents
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        title: {type: string}
+        duration:
+          type: string
+          description: How long it has lasted so far, as text.
+          examples: ["2 hours 15 minutes"]
+        escalation:
+          type: integer
+          enum: [0, 1, 2]
+          description: "`1` after 2 hours down, `2` after 4."
+        event_type_id: {$ref: "#/components/schemas/Id"}
+        event_type_abbreviation:
+          type: string
+          description: Empty if the type has none.
+        time_down: {$ref: "#/components/schemas/Time"}
+        time_up: {$ref: "#/components/schemas/TimeOrEmpty"}
+        incidents:
+          type: array
+          items: {$ref: "#/components/schemas/EventIncident"}
+    EventIncident:
+      type: object
+      required: [id, title, time_down, time_up, system_id, component_id]
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        title: {type: string}
+        time_down: {$ref: "#/components/schemas/Time"}
+        time_up: {$ref: "#/components/schemas/TimeOrEmpty"}
+        system_id: {$ref: "#/components/schemas/Id"}
+        component_id:
+          $ref: "#/components/schemas/Id"
+          description: "`0` if none."
+    Incident:
+      type: object
+      required: [id, title, summary, time_down, time_up, component, event_id]
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        title: {type: string}
+        summary: {type: string}
+        time_down: {$ref: "#/components/schemas/Time"}
+        time_up:
+          oneOf:
+            - $ref: "#/components/schemas/Time"
+            - type: "null"
+          description: "`null` while the incident is open."
+        component:
+          type: string
+          description: The component's name.
+        event_id: {$ref: "#/components/schemas/Id"}
+    LogReference:
+      type: object
+      required: [lognumber, title]
+      properties:
+        lognumber:
+          type: string
+          description: The logbook entry's number.
+        title: {type: string}
+    TrendRecord:
+      type: object
+      description: Hours unless noted. Availabilities are 0 when no program time is scheduled.
+      required:
+        - bin
+        - overall-downtime
+        - overall-uptime
+        - overall-availability
+        - trip-downtime
+        - trip-count
+        - trip-mttr
+        - trip-mtbf
+        - trip-availability
+        - event-downtime
+        - event-count
+        - event-mttr
+        - event-mtbf
+        - event-availability
+      properties:
+        bin:
+          type: string
+          format: date
+          description: The bin's start date.
+        overall-downtime:
+          type: number
+          description: Event and trip downtime together, at most the bin's length.
+        overall-uptime:
+          type: number
+          description: Scheduled program time less trip and event downtime.
+        overall-availability:
+          type: number
+          description: "`overall-uptime` as a percentage of program time."
+        trip-downtime: {type: number}
+        trip-count: {type: integer}
+        trip-mttr:
+          type: number
+          description: Mean time to recover from a trip.
+        trip-mtbf:
+          type: number
+          description: Mean time between trips.
+        trip-availability:
+          type: number
+          description: Program time less trip downtime, as a percentage of program time.
+        event-downtime:
+          type: number
+          description: Blocked-beam event downtime within the bin.
+        event-count: {type: integer}
+        event-mttr:
+          type: number
+          description: Mean time to recover from an event.
+        event-mtbf:
+          type: number
+          description: Mean time between events.
+        event-availability:
+          type: number
+          description: Program time less event downtime, as a percentage of program time.
+    EventType:
+      type: object
+      required: [id, name, description, abbreviation]
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        name: {type: string}
+        description: {type: string}
+        abbreviation: {type: string}
+    System:
+      type: object
+      required: [id, name, category_id]
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        name: {type: string}
+        category_id: {$ref: "#/components/schemas/Id"}
+    Component:
+      type: object
+      required: [id, name, system_id]
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        name: {type: string}
+        system_id: {$ref: "#/components/schemas/Id"}
