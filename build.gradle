@@ -42,7 +42,10 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter',
             'org.mockito:mockito-core:5.18.0'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher',
-            'org.eclipse.parsson:parsson:1.1.9'
+            'org.eclipse.parsson:parsson:1.1.9',
+            // Facade tests run Hibernate on H2; Hibernate also needs a JSON-B provider, as Wildfly has
+            'com.h2database:h2:2.3.232',
+            'org.eclipse:yasson:3.0.4'
 }
 tasks.named('test') {
     useJUnitPlatform()
