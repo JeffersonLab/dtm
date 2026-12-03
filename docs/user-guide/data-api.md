@@ -13,6 +13,9 @@ Each address below is relative to DTM's, such as `https://ace.jlab.org/dtm` at J
 curl 'https://ace.jlab.org/dtm/data/events'
 ```
 
+For tools, the same is described in OpenAPI at `/openapi.yaml`, such as
+`https://ace.jlab.org/dtm/openapi.yaml`, in versions after 5.12.0.
+
 ## Responses
 
 Every endpoint answers `GET` requests with a JSON object:

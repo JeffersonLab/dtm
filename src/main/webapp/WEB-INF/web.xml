@@ -58,6 +58,11 @@
         <exception-type>java.lang.Throwable</exception-type>
         <location>/error</location>
     </error-page>
+    <!-- For openapi.yaml, which describes the /data endpoints -->
+    <mime-mapping>
+        <extension>yaml</extension>
+        <mime-type>application/yaml</mime-type>
+    </mime-mapping>
     <session-config>
         <session-timeout>480</session-timeout>
         <cookie-config>
