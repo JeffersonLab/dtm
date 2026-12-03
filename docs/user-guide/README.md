@@ -25,6 +25,7 @@ than the version you are using.
 5. [Reports](reports.md): the Reports, Operability and Beam Transport tabs, and how they count
    downtime.
 6. [Administration](administration.md): the Setup tab and settings. For administrators.
+7. [Data for programs](data-api.md): the JSON endpoints for scripts and other applications.
 
 ## Tabs at a glance
 

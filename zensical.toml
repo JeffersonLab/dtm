@@ -20,6 +20,7 @@ nav = [
   { "Trips" = "trips.md" },
   { "Reports" = "reports.md" },
   { "Administration" = "administration.md" },
+  { "Data for programs" = "data-api.md" },
 ]
 
 [project.theme]
