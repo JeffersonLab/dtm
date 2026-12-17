@@ -219,5 +219,6 @@ the pull request's required checks.
 - Release notes: pull request description, including any upgrade steps (such as SQL for
   existing databases), for the maintainer to add to the generated release notes. Versions:
   [Semantic Versioning](https://semver.org/).
-- Queue: the period's GitHub organization project. The agent cannot add items; report opened
-  pull requests and issues so the person can add them.
+- Queue: the period's GitHub organization project. A scheduled job adds issues labeled
+  `source::ai`, and pull requests with that label and no linked issue. Label what you open;
+  don't ask the person to add it.
